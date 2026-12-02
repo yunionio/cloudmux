@@ -45,7 +45,6 @@ type SNlbServerGroup struct {
 	PersistenceTimeout      int                    `json:"PersistenceTimeout"`
 	HealthCheckConfig       map[string]interface{} `json:"HealthCheckConfig"`
 	RelatedLoadBalancerIds  []string               `json:"RelatedLoadBalancerIds"`
-	Servers                 []NlbServer            `json:"Servers"`
 	CreateTime              string                 `json:"CreateTime"`
 	RegionId                string                 `json:"RegionId"`
 	ResourceGroupId         string                 `json:"ResourceGroupId"`
@@ -121,20 +120,16 @@ func (group *SNlbServerGroup) IsEmulated() bool {
 	return false
 }
 
-func (group *SNlbServerGroup) Refresh() error {
-	serverGroup, err := group.nlb.region.GetNlbServerGroup(group.ServerGroupId)
-	if err != nil {
-		return err
-	}
-	return jsonutils.Update(group, serverGroup)
-}
-
 func (group *SNlbServerGroup) GetILoadbalancerBackends() ([]cloudprovider.ICloudLoadbalancerBackend, error) {
 	backends := []cloudprovider.ICloudLoadbalancerBackend{}
-	for i := 0; i < len(group.Servers); i++ {
+	servers, err := group.nlb.region.ListNlbServerGroupServers(group.ServerGroupId)
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; i < len(servers); i++ {
 		server := &SNlbServerGroupServer{
 			nlbServerGroup: group,
-			NlbServer:      group.Servers[i],
+			NlbServer:      servers[i],
 		}
 		backends = append(backends, server)
 	}
@@ -200,53 +195,76 @@ func (region *SRegion) GetNlbServerGroups() ([]SNlbServerGroup, error) {
 	}
 
 	groups := []SNlbServerGroup{}
-	nextToken := ""
 
 	for {
-		if nextToken != "" {
-			params["NextToken"] = nextToken
-		}
-
 		body, err := region.nlbRequest("ListServerGroups", params)
 		if err != nil {
 			return nil, err
 		}
 
-		pageGroups := []SNlbServerGroup{}
-		err = body.Unmarshal(&pageGroups, "ServerGroups")
+		part := struct {
+			TotalCount   int               `json:"TotalCount"`
+			NextToken    string            `json:"NextToken"`
+			ServerGroups []SNlbServerGroup `json:"ServerGroups"`
+		}{}
+		err = body.Unmarshal(&part)
 		if err != nil {
 			return nil, err
 		}
 
-		groups = append(groups, pageGroups...)
-
-		nextToken, _ = body.GetString("NextToken")
-		if nextToken == "" {
+		groups = append(groups, part.ServerGroups...)
+		if len(part.ServerGroups) == 0 || len(part.NextToken) == 0 {
 			break
 		}
+		params["NextToken"] = part.NextToken
 	}
 
 	return groups, nil
 }
 
-func (region *SRegion) GetNlbServerGroup(serverGroupId string) (*SNlbServerGroup, error) {
+func (region *SRegion) ListNlbServerGroupServers(serverGroupId string) ([]NlbServer, error) {
 	params := map[string]string{
 		"RegionId":      region.RegionId,
 		"ServerGroupId": serverGroupId,
+		"MaxResults":    "100",
 	}
 
-	body, err := region.nlbRequest("ListServerGroupServers", params)
+	ret := []NlbServer{}
+	for {
+		body, err := region.nlbRequest("ListServerGroupServers", params)
+		if err != nil {
+			return nil, err
+		}
+		part := struct {
+			TotalCount int         `json:"TotalCount"`
+			NextToken  string      `json:"NextToken"`
+			Servers    []NlbServer `json:"Servers"`
+		}{}
+		err = body.Unmarshal(&part)
+		if err != nil {
+			return nil, err
+		}
+		ret = append(ret, part.Servers...)
+		if len(part.Servers) == 0 || len(part.NextToken) == 0 {
+			break
+		}
+		params["NextToken"] = part.NextToken
+	}
+
+	return ret, nil
+}
+
+func (region *SRegion) GetNlbServerGroup(serverGroupId string) (*SNlbServerGroup, error) {
+	groups, err := region.GetNlbServerGroups()
 	if err != nil {
 		return nil, err
 	}
-
-	group := &SNlbServerGroup{}
-	err = body.Unmarshal(group)
-	if err != nil {
-		return nil, err
+	for i := 0; i < len(groups); i++ {
+		if groups[i].ServerGroupId == serverGroupId {
+			return &groups[i], nil
+		}
 	}
-
-	return group, nil
+	return nil, cloudprovider.ErrNotFound
 }
 
 func (region *SRegion) CreateNlbServerGroup(group *cloudprovider.SLoadbalancerBackendGroup, vpcId string) (*SNlbServerGroup, error) {
