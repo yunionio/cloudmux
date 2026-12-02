@@ -17,6 +17,7 @@ package aliyun
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"yunion.io/x/jsonutils"
 
@@ -37,7 +38,7 @@ func (server *SNlbServerGroupServer) GetName() string {
 }
 
 func (server *SNlbServerGroupServer) GetId() string {
-	return fmt.Sprintf("%s/%s/%d", server.nlbServerGroup.ServerGroupId, server.ServerId, server.Port)
+	return fmt.Sprintf("%s/%s/%s/%d", server.nlbServerGroup.ServerGroupId, server.ServerId, server.ServerIp, server.Port)
 }
 
 func (server *SNlbServerGroupServer) GetGlobalId() string {
@@ -60,12 +61,12 @@ func (server *SNlbServerGroupServer) IsEmulated() bool {
 }
 
 func (server *SNlbServerGroupServer) Refresh() error {
-	serverGroup, err := server.nlbServerGroup.nlb.region.GetNlbServerGroup(server.nlbServerGroup.ServerGroupId)
+	servers, err := server.nlbServerGroup.nlb.region.ListNlbServerGroupServers(server.nlbServerGroup.ServerGroupId)
 	if err != nil {
 		return err
 	}
 
-	for _, s := range serverGroup.Servers {
+	for _, s := range servers {
 		if s.ServerId == server.ServerId && s.Port == server.Port {
 			return jsonutils.Update(server, &s)
 		}
@@ -82,7 +83,12 @@ func (server *SNlbServerGroupServer) GetPort() int {
 }
 
 func (server *SNlbServerGroupServer) GetBackendType() string {
-	return api.LB_BACKEND_GUEST
+	switch strings.ToLower(server.ServerType) {
+	case "ip":
+		return api.LB_BACKEND_IP
+	default:
+		return api.LB_BACKEND_GUEST
+	}
 }
 
 func (server *SNlbServerGroupServer) GetBackendRole() string {
