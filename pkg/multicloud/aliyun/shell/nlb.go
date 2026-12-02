@@ -90,4 +90,16 @@ func init() {
 		printObject(group)
 		return nil
 	})
+
+	type NlbServerGroupBackendListOptions struct {
+		ID string `help:"NLB server group ID"`
+	}
+	shellutils.R(&NlbServerGroupBackendListOptions{}, "nlb-servergroup-backend-list", "List NLB server group backends", func(cli *aliyun.SRegion, args *NlbServerGroupBackendListOptions) error {
+		servers, err := cli.ListNlbServerGroupServers(args.ID)
+		if err != nil {
+			return err
+		}
+		printList(servers, 0, 0, 0, nil)
+		return nil
+	})
 }
