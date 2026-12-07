@@ -108,30 +108,30 @@ func (server *SNlbServerGroupServer) GetProjectId() string {
 }
 
 func (server *SNlbServerGroupServer) Update(ctx context.Context, opts *cloudprovider.SLoadbalancerBackend) error {
+	port := opts.Port
+	if port == 0 {
+		port = server.Port
+	}
+	weight := opts.Weight
 	return server.nlbServerGroup.nlb.region.UpdateNlbServerGroupServerAttribute(
 		server.nlbServerGroup.ServerGroupId,
-		server.ServerId,
-		opts.Port,
-		opts.Weight,
+		NlbServer{
+			ServerId:   server.ServerId,
+			ServerType: server.ServerType,
+			ServerIp:   server.ServerIp,
+			Port:       port,
+			Weight:     weight,
+		},
 	)
 }
 
 // region methods for NLB server group server operations
-func (region *SRegion) UpdateNlbServerGroupServerAttribute(serverGroupId, serverId string, port, weight int) error {
+func (region *SRegion) UpdateNlbServerGroupServerAttribute(serverGroupId string, backend NlbServer) error {
 	params := map[string]string{
 		"RegionId":      region.RegionId,
 		"ServerGroupId": serverGroupId,
 	}
-
-	servers := jsonutils.NewArray()
-	servers.Add(jsonutils.Marshal(map[string]interface{}{
-		"ServerId":   serverId,
-		"ServerType": "Ecs",
-		"Port":       port,
-		"Weight":     weight,
-	}))
-	params["Servers"] = servers.String()
-
+	nlbServersToFlatParams(params, []NlbServer{backend}, true)
 	_, err := region.nlbRequest("UpdateServerGroupServersAttribute", params)
 	return err
 }

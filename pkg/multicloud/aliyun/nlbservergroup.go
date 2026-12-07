@@ -16,8 +16,11 @@ package aliyun
 
 import (
 	"context"
-
-	"yunion.io/x/jsonutils"
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+	"time"
 
 	api "yunion.io/x/cloudmux/pkg/apis/compute"
 	"yunion.io/x/cloudmux/pkg/cloudprovider"
@@ -158,29 +161,98 @@ func (group *SNlbServerGroup) Delete(ctx context.Context) error {
 }
 
 func (group *SNlbServerGroup) AddBackendServer(opts *cloudprovider.SLoadbalancerBackend) (cloudprovider.ICloudLoadbalancerBackend, error) {
-	err := group.nlb.region.AddServersToNlbServerGroup(group.ServerGroupId, []cloudprovider.SLoadbalancerBackend{
-		{
-			ExternalId: opts.ExternalId,
-			Weight:     opts.Weight,
-			Port:       opts.Port,
-		},
-	})
+	server := group.resolveNlbServer(opts)
+	err := group.nlb.region.AddServersToNlbServerGroup(group.ServerGroupId, []NlbServer{server})
 	if err != nil {
 		return nil, err
 	}
 
+	servers, err := group.nlb.region.ListNlbServerGroupServers(group.ServerGroupId)
+	if err == nil {
+		for i := range servers {
+			if servers[i].ServerId == server.ServerId && servers[i].Port == server.Port {
+				return &SNlbServerGroupServer{
+					nlbServerGroup: group,
+					NlbServer:      servers[i],
+				}, nil
+			}
+		}
+	}
+
 	return &SNlbServerGroupServer{
 		nlbServerGroup: group,
-		NlbServer: NlbServer{
-			ServerId: opts.ExternalId,
-			Weight:   opts.Weight,
-			Port:     opts.Port,
-		},
+		NlbServer:      server,
 	}, nil
 }
 
 func (group *SNlbServerGroup) RemoveBackendServer(opts *cloudprovider.SLoadbalancerBackend) error {
-	return group.nlb.region.RemoveServersFromNlbServerGroup(group.ServerGroupId, []string{opts.ExternalId})
+	return group.nlb.region.RemoveServersFromNlbServerGroup(group.ServerGroupId, []NlbServer{group.resolveNlbServer(opts)})
+}
+
+func (group *SNlbServerGroup) resolveNlbServer(opts *cloudprovider.SLoadbalancerBackend) NlbServer {
+	serverId, serverIp, port := parseNlbBackendIdentity(opts)
+	serverType := resolveNlbServerType(opts, group.ServerGroupType, serverId)
+	if serverType == "Ip" {
+		if len(serverIp) == 0 {
+			serverIp = serverId
+		}
+		if len(serverId) == 0 {
+			serverId = serverIp
+		}
+	}
+	return NlbServer{
+		ServerId:   serverId,
+		ServerType: serverType,
+		ServerIp:   serverIp,
+		Port:       port,
+		Weight:     opts.Weight,
+	}
+}
+
+func resolveNlbServerType(opts *cloudprovider.SLoadbalancerBackend, groupType, serverId string) string {
+	if strings.EqualFold(groupType, "Ip") {
+		return "Ip"
+	}
+	switch opts.BackendType {
+	case api.LB_BACKEND_IP, api.LB_BACKEND_ADDRESS:
+		return "Ip"
+	}
+	switch {
+	case strings.HasPrefix(serverId, "eni-"):
+		return "Eni"
+	case strings.HasPrefix(serverId, "eci-"):
+		return "Eci"
+	case net.ParseIP(serverId) != nil:
+		return "Ip"
+	default:
+		return "Ecs"
+	}
+}
+
+// parseNlbBackendIdentity extracts ServerId/ServerIp/Port from create/delete opts.
+// ExternalId may be a raw cloud id or the sync GlobalId: groupId/serverId/serverIp/port.
+func parseNlbBackendIdentity(opts *cloudprovider.SLoadbalancerBackend) (serverId, serverIp string, port int) {
+	port = opts.Port
+	serverIp = opts.Address
+	serverId = opts.ExternalId
+
+	parts := strings.Split(opts.ExternalId, "/")
+	if len(parts) >= 4 && strings.HasPrefix(parts[0], "sgp-") {
+		serverId = parts[1]
+		if len(serverIp) == 0 {
+			serverIp = parts[2]
+		}
+		if port == 0 {
+			if p, err := strconv.Atoi(parts[3]); err == nil {
+				port = p
+			}
+		}
+	}
+
+	if len(serverId) == 0 && len(serverIp) > 0 {
+		serverId = serverIp
+	}
+	return
 }
 
 func (group *SNlbServerGroup) GetProjectId() string {
@@ -268,13 +340,28 @@ func (region *SRegion) GetNlbServerGroup(serverGroupId string) (*SNlbServerGroup
 }
 
 func (region *SRegion) CreateNlbServerGroup(group *cloudprovider.SLoadbalancerBackendGroup, vpcId string) (*SNlbServerGroup, error) {
+	serverGroupType := "Instance"
+	for i := range group.Backends {
+		tmp := resolveNlbServerType(&group.Backends[i], "", group.Backends[i].ExternalId)
+		if tmp == "Ip" || group.Backends[i].BackendType == api.LB_BACKEND_IP || group.Backends[i].BackendType == api.LB_BACKEND_ADDRESS {
+			serverGroupType = "Ip"
+			break
+		}
+	}
+	if len(group.Scheduler) == 0 {
+		group.Scheduler = "Wrr"
+	}
+	if len(group.Protocol) == 0 {
+		group.Protocol = "TCP"
+	}
+
 	params := map[string]string{
 		"RegionId":        region.RegionId,
 		"ServerGroupName": group.Name,
-		"ServerGroupType": "Instance",
+		"ServerGroupType": serverGroupType,
 		"VpcId":           vpcId,
-		"Protocol":        "TCP",
-		"Scheduler":       "Wrr",
+		"Protocol":        group.Protocol,
+		"Scheduler":       group.Scheduler,
 	}
 
 	body, err := region.nlbRequest("CreateServerGroup", params)
@@ -287,7 +374,34 @@ func (region *SRegion) CreateNlbServerGroup(group *cloudprovider.SLoadbalancerBa
 		return nil, err
 	}
 
-	return region.GetNlbServerGroup(serverGroupId)
+	sg, err := region.GetNlbServerGroup(serverGroupId)
+	if err != nil {
+		return nil, err
+	}
+	// CreateServerGroup returns before the group is Available; adding servers then fails with ResourceIsConfiguring.
+	err = cloudprovider.Wait(2*time.Second, 3*time.Minute, func() (bool, error) {
+		latest, gerr := region.GetNlbServerGroup(serverGroupId)
+		if gerr != nil || latest == nil {
+			return false, nil
+		}
+		sg = latest
+		return strings.EqualFold(latest.ServerGroupStatus, "Available"), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if len(group.Backends) > 0 {
+		servers := make([]NlbServer, 0, len(group.Backends))
+		for i := range group.Backends {
+			servers = append(servers, sg.resolveNlbServer(&group.Backends[i]))
+		}
+		if err := region.AddServersToNlbServerGroup(serverGroupId, servers); err != nil {
+			return nil, err
+		}
+	}
+
+	return sg, nil
 }
 
 func (region *SRegion) DeleteNlbServerGroup(serverGroupId string) error {
@@ -300,42 +414,42 @@ func (region *SRegion) DeleteNlbServerGroup(serverGroupId string) error {
 	return err
 }
 
-func (region *SRegion) AddServersToNlbServerGroup(serverGroupId string, backends []cloudprovider.SLoadbalancerBackend) error {
+func nlbServersToFlatParams(params map[string]string, backends []NlbServer, withWeight bool) {
+	for i, backend := range backends {
+		idx := i + 1
+		prefix := fmt.Sprintf("Servers.%d.", idx)
+		params[prefix+"ServerId"] = backend.ServerId
+		serverType := backend.ServerType
+		if len(serverType) == 0 {
+			serverType = "Ecs"
+		}
+		params[prefix+"ServerType"] = serverType
+		params[prefix+"Port"] = fmt.Sprintf("%d", backend.Port)
+		if withWeight {
+			params[prefix+"Weight"] = fmt.Sprintf("%d", backend.Weight)
+		}
+		if len(backend.ServerIp) > 0 {
+			params[prefix+"ServerIp"] = backend.ServerIp
+		}
+	}
+}
+
+func (region *SRegion) AddServersToNlbServerGroup(serverGroupId string, backends []NlbServer) error {
 	params := map[string]string{
 		"RegionId":      region.RegionId,
 		"ServerGroupId": serverGroupId,
 	}
-
-	servers := jsonutils.NewArray()
-	for _, backend := range backends {
-		servers.Add(jsonutils.Marshal(map[string]interface{}{
-			"ServerId":   backend.ExternalId,
-			"ServerType": "Ecs",
-			"Port":       backend.Port,
-			"Weight":     backend.Weight,
-		}))
-	}
-	params["Servers"] = servers.String()
-
+	nlbServersToFlatParams(params, backends, true)
 	_, err := region.nlbRequest("AddServersToServerGroup", params)
 	return err
 }
 
-func (region *SRegion) RemoveServersFromNlbServerGroup(serverGroupId string, serverIds []string) error {
+func (region *SRegion) RemoveServersFromNlbServerGroup(serverGroupId string, backends []NlbServer) error {
 	params := map[string]string{
 		"RegionId":      region.RegionId,
 		"ServerGroupId": serverGroupId,
 	}
-
-	servers := jsonutils.NewArray()
-	for _, serverId := range serverIds {
-		servers.Add(jsonutils.Marshal(map[string]interface{}{
-			"ServerId":   serverId,
-			"ServerType": "Ecs",
-		}))
-	}
-	params["Servers"] = servers.String()
-
+	nlbServersToFlatParams(params, backends, false)
 	_, err := region.nlbRequest("RemoveServersFromServerGroup", params)
 	return err
 }
