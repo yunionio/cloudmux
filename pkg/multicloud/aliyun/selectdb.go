@@ -54,6 +54,11 @@ func (region *SRegion) selectdbRequest(apiName string, params map[string]string)
 	if err != nil {
 		return nil, err
 	}
+	if params == nil {
+		params = map[string]string{}
+	}
+	// DescribeDBInstances/DescribeDBInstanceNetInfo 等接口 RegionId 均为必填
+	params["RegionId"] = region.RegionId
 	params = region.client.SetResourceGropuId(params)
 	return jsonRequest(client, selectdbEndpoint(region.RegionId), ALIYUN_SELECTDB_API_VERSION, apiName, params, region.client.debug)
 }
@@ -117,7 +122,8 @@ func convertSelectDBInstance(raw SSelectDBInstance) SDBInstance {
 		VpcId:                 raw.VpcId,
 		VSwitchId:             raw.VswitchId,
 		DBInstanceCPU:         raw.ResourceCpu,
-		DBInstanceMemory:      raw.ResourceMemory,
+		// SelectDB ResourceMemory 单位为 GB(如 selectdb.2xlarge=8核64GB), SDBInstance.GetVmemSizeMB 需要 MB
+		DBInstanceMemory:      raw.ResourceMemory * 1024,
 		DBInstanceStorage:     raw.StorageSize,
 		DBInstanceStorageType: raw.StorageType,
 		Category:              raw.Category,
@@ -145,12 +151,27 @@ func convertSelectDBNetInfos(raws []SSelectDBNetInfo) []SDBInstanceNetwork {
 			VPCId:                netInfo.VpcId,
 			VSwitchId:            netInfo.VswitchId,
 		}
-		if len(netInfo.PortList) > 0 {
-			network.Port = netInfo.PortList[0].Port
-		}
+		network.Port = selectSelectDBPort(netInfo.PortList)
 		ret = append(ret, network)
 	}
 	return ret
+}
+
+// selectSelectDBPort 优先取 MySQL 协议端口(常见 9030),避免 PortList 中 HttpPort 排在前面时取错
+func selectSelectDBPort(portList []struct {
+	Protocol string
+	Port     int
+}) int {
+	if len(portList) == 0 {
+		return 0
+	}
+	for _, p := range portList {
+		proto := strings.ToLower(p.Protocol)
+		if proto == "mysqlport" || proto == "mysql" {
+			return p.Port
+		}
+	}
+	return portList[0].Port
 }
 
 // GetSelectDBInstances 查询阿里云SelectDB实例(独立OpenAPI产品selectdb/2023-05-22),复用DBInstance资源模型
