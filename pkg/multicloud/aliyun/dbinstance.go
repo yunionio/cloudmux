@@ -601,10 +601,16 @@ func (self *SRegion) GetRdsSecgroupIds(rdsId string) ([]string, error) {
 }
 
 func (rds *SDBInstance) Reboot() error {
+	if isSelectDBInstanceId(rds.DBInstanceId) {
+		return errors.Wrap(cloudprovider.ErrNotSupported, "SelectDB reboot")
+	}
 	return rds.region.RebootDBInstance(rds.DBInstanceId)
 }
 
 func (rds *SDBInstance) Delete() error {
+	if isSelectDBInstanceId(rds.DBInstanceId) {
+		return errors.Wrap(cloudprovider.ErrNotSupported, "SelectDB delete")
+	}
 	return rds.region.DeleteDBInstance(rds.DBInstanceId)
 }
 
@@ -659,6 +665,9 @@ func (rds *SDBInstance) GetIDBInstanceAccounts() ([]cloudprovider.ICloudDBInstan
 }
 
 func (rds *SDBInstance) ChangeConfig(cxt context.Context, desc *cloudprovider.SManagedDBInstanceChangeConfig) error {
+	if isSelectDBInstanceId(rds.DBInstanceId) {
+		return errors.Wrap(cloudprovider.ErrNotSupported, "SelectDB change config")
+	}
 	return rds.region.ChangeDBInstanceConfig(rds.DBInstanceId, string(rds.PayType), desc)
 }
 

@@ -108,7 +108,7 @@ func TestSelectDBUnmarshalAndConvert(t *testing.T) {
 	if instance.GetBillingType() != "prepaid" {
 		t.Fatalf("GetBillingType(Prepaid): %s", instance.GetBillingType())
 	}
-	if instance.GetVcpuCount() != 8 || instance.GetVmemSizeMB() != 64 {
+	if instance.GetVcpuCount() != 8 || instance.GetVmemSizeMB() != 64*1024 {
 		t.Fatalf("cpu/mem: %d %d", instance.GetVcpuCount(), instance.GetVmemSizeMB())
 	}
 	if instance.GetDiskSizeGB() != 400 {
@@ -185,7 +185,8 @@ func TestSelectDBNetInfoConvert(t *testing.T) {
 				"ConnectionString": "selectdb-cn-7213cjv0001-internal.selectdb.aliyuncs.com",
 				"Ip": "192.168.0.1",
 				"PortList": [
-					{"Protocol": "mysql", "Port": 3306}
+					{"Protocol": "HttpPort", "Port": 8080},
+					{"Protocol": "MySQLPort", "Port": 9030}
 				],
 				"ClusterId": "selectdb-cn-7213cjv0001-be"
 			},
@@ -195,7 +196,8 @@ func TestSelectDBNetInfoConvert(t *testing.T) {
 				"ConnectionString": "selectdb-cn-7213cjv0001-public.selectdb.aliyuncs.com",
 				"Ip": "47.98.1.1",
 				"PortList": [
-					{"Protocol": "mysql", "Port": 3306}
+					{"Protocol": "HttpPort", "Port": 8080},
+					{"Protocol": "MySQLPort", "Port": 9030}
 				]
 			}
 		]
@@ -215,7 +217,7 @@ func TestSelectDBNetInfoConvert(t *testing.T) {
 	if len(nets) != 2 {
 		t.Fatalf("netinfos: %d", len(nets))
 	}
-	if nets[0].IPType != "Private" || nets[0].ConnectionString != "selectdb-cn-7213cjv0001-internal.selectdb.aliyuncs.com" || nets[0].Port != 3306 {
+	if nets[0].IPType != "Private" || nets[0].ConnectionString != "selectdb-cn-7213cjv0001-internal.selectdb.aliyuncs.com" || nets[0].Port != 9030 {
 		t.Fatalf("vpc netinfo: %+v", nets[0])
 	}
 	if nets[1].IPType != "Public" || nets[1].ConnectionString != "selectdb-cn-7213cjv0001-public.selectdb.aliyuncs.com" {
