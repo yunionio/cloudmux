@@ -400,12 +400,23 @@ func (rds *SDBInstance) GetConnectionStr() string {
 		return ""
 	}
 
+	fallback := ""
 	for _, net := range rds.netInfo {
-		if net.IPType == "Public" {
+		if net.IPType != "Public" {
+			continue
+		}
+		// 优先带端口的公网(SelectDB MySQL 公网); 跳过无端口的 webui PUBLIC
+		if net.Port > 0 {
 			return net.ConnectionString
 		}
+		if len(fallback) == 0 {
+			fallback = net.ConnectionString
+		}
 	}
-	return ""
+	if isSelectDBInstanceId(rds.DBInstanceId) {
+		return ""
+	}
+	return fallback
 }
 
 func (region *SRegion) GetDBInstances(ids []string, offset int, limit int) ([]SDBInstance, int, error) {
