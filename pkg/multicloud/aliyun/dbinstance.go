@@ -144,7 +144,7 @@ func (rds *SDBInstance) GetStatus() string {
 		return api.DBINSTANCE_CHANGE_CONFIG
 	case "Running":
 		return api.DBINSTANCE_RUNNING
-	case "Deleting":
+	case "Deleting", "DELETING":
 		return api.DBINSTANCE_DELETING
 	case "Rebooting":
 		return api.DBINSTANCE_REBOOTING
@@ -156,6 +156,13 @@ func (rds *SDBInstance) GetStatus() string {
 		return api.DBINSTANCE_IMPORTING
 	case "INS_CLONING":
 		return api.DBINSTANCE_CLONING
+	// 阿里云SelectDB(selectdb/2023-05-22)实例状态
+	case "CREATING", "ORDER_PREPARING":
+		return api.DBINSTANCE_DEPLOYING
+	case "ACTIVATION", "ACTIVE":
+		return api.DBINSTANCE_RUNNING
+	case "RESOURCE_CHANGING", "READONLY_RESOURCE_CHANGING":
+		return api.DBINSTANCE_CHANGE_CONFIG
 	default:
 		log.Errorf("Unknown dbinstance status %s", rds.DBInstanceStatus)
 		return api.DBINSTANCE_UNKNOWN
@@ -424,6 +431,14 @@ func (region *SRegion) GetIDBInstances() ([]cloudprovider.ICloudDBInstance, erro
 			break
 		}
 	}
+	// 阿里云SelectDB为独立OpenAPI产品(selectdb/2023-05-22),复用DBInstance资源模型合并返回;
+	// 查询失败(如未开通服务/权限不足)仅记录日志,不阻断RDS实例同步
+	selectDBs, err := region.GetSelectDBInstances(nil)
+	if err != nil {
+		log.Errorf("GetSelectDBInstances error: %v", err)
+	} else {
+		instances = append(instances, selectDBs...)
+	}
 	idbinstances := []cloudprovider.ICloudDBInstance{}
 	for i := 0; i < len(instances); i++ {
 		instances[i].region = region
@@ -435,6 +450,10 @@ func (region *SRegion) GetIDBInstances() ([]cloudprovider.ICloudDBInstance, erro
 func (region *SRegion) GetDBInstanceDetail(instanceId string) (*SDBInstance, error) {
 	if len(instanceId) == 0 {
 		return nil, cloudprovider.ErrNotFound
+	}
+	// SelectDB实例走独立的SelectDB OpenAPI(selectdb/2023-05-22)
+	if isSelectDBInstanceId(instanceId) {
+		return region.GetSelectDBInstance(instanceId)
 	}
 	params := map[string]string{}
 	params["RegionId"] = region.RegionId
@@ -506,6 +525,10 @@ func (network *SDBInstanceNetwork) GetIP() string {
 }
 
 func (region *SRegion) GetDBInstanceNetInfo(instanceId string) ([]SDBInstanceNetwork, error) {
+	// SelectDB实例走独立的SelectDB OpenAPI(selectdb/2023-05-22)
+	if isSelectDBInstanceId(instanceId) {
+		return region.GetSelectDBInstanceNetInfo(instanceId)
+	}
 	params := map[string]string{}
 	params["RegionId"] = region.RegionId
 	params["DBInstanceId"] = instanceId
