@@ -112,6 +112,14 @@ type SSelectDBNetInfo struct {
 
 // convertSelectDBInstance 将SelectDB实例转换为复用的SDBInstance(RDS)模型
 func convertSelectDBInstance(raw SSelectDBInstance) SDBInstance {
+	expireTime := raw.ExpireTime
+	// 按量实例官方仍可能返回占位到期时间(如 2126-*),同步侧应清空,避免误判预付费到期
+	if strings.EqualFold(raw.ChargeType, string(PostPaidInstanceChargeType)) ||
+		strings.EqualFold(raw.ChargeType, string(PostPaidDBInstanceChargeType)) {
+		expireTime = time.Time{}
+	} else {
+		expireTime = convertExpiredAt(raw.ExpireTime)
+	}
 	return SDBInstance{
 		DBInstanceId:          raw.DBInstanceId,
 		DBInstanceDescription: raw.Description,
@@ -130,7 +138,7 @@ func convertSelectDBInstance(raw SSelectDBInstance) SDBInstance {
 		DBInstanceStatus:      raw.Status,
 		PayType:               TChargeType(raw.ChargeType),
 		CreateTime:            raw.GmtCreated,
-		ExpireTime:            raw.ExpireTime,
+		ExpireTime:            expireTime,
 		ResourceGroupId:       raw.ResourceGroupId,
 	}
 }
