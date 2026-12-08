@@ -150,6 +150,39 @@ func TestSelectDBGetPortFromNetInfo(t *testing.T) {
 	}
 }
 
+func TestSelectDBConnectionStrPreferMySQLPublic(t *testing.T) {
+	db := &SDBInstance{
+		DBInstanceId: "selectdb-cn-0yf52wn6m01",
+		netInfo: []SDBInstanceNetwork{
+			{
+				ConnectionString: "selectdb-cn-0yf52wn6m01-webui.selectdbfe.rds.aliyuncs.com",
+				IPType:           "Public",
+				Port:             0,
+			},
+			{
+				ConnectionString: "selectdb-cn-0yf52wn6m01.selectdbfe.rds.aliyuncs.com",
+				IPType:           "Private",
+				Port:             9030,
+			},
+		},
+	}
+	if got := db.GetConnectionStr(); got != "" {
+		t.Fatalf("webui-only public should not be DB public addr, got %s", got)
+	}
+	if got := db.GetInternalConnectionStr(); got != "selectdb-cn-0yf52wn6m01.selectdbfe.rds.aliyuncs.com" {
+		t.Fatalf("GetInternalConnectionStr: %s", got)
+	}
+
+	db.netInfo = append([]SDBInstanceNetwork{{
+		ConnectionString: "selectdb-cn-0yf52wn6m01-public.selectdbfe.rds.aliyuncs.com",
+		IPType:           "Public",
+		Port:             9030,
+	}}, db.netInfo...)
+	if got := db.GetConnectionStr(); got != "selectdb-cn-0yf52wn6m01-public.selectdbfe.rds.aliyuncs.com" {
+		t.Fatalf("GetConnectionStr prefer mysql public: %s", got)
+	}
+}
+
 func TestSelectDBPostpaidExpireCleared(t *testing.T) {
 	raw := SSelectDBInstance{
 		DBInstanceId:   "selectdb-cn-test",
