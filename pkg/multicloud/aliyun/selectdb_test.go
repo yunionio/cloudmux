@@ -16,6 +16,7 @@ package aliyun
 
 import (
 	"testing"
+	"time"
 
 	"yunion.io/x/jsonutils"
 )
@@ -125,6 +126,25 @@ func TestSelectDBUnmarshalAndConvert(t *testing.T) {
 	}
 	if instance.GetExpiredAt().IsZero() {
 		t.Fatalf("GetExpiredAt zero")
+	}
+}
+
+func TestSelectDBPostpaidExpireCleared(t *testing.T) {
+	raw := SSelectDBInstance{
+		DBInstanceId:   "selectdb-cn-test",
+		ChargeType:     "Postpaid",
+		ResourceMemory: 32,
+		ExpireTime:     time.Date(2126, 12, 8, 16, 0, 0, 0, time.UTC),
+	}
+	instance := convertSelectDBInstance(raw)
+	if !instance.GetExpiredAt().IsZero() {
+		t.Fatalf("postpaid ExpireTime should be cleared, got %v", instance.GetExpiredAt())
+	}
+	if instance.GetBillingType() != "postpaid" {
+		t.Fatalf("GetBillingType: %s", instance.GetBillingType())
+	}
+	if instance.GetVmemSizeMB() != 32*1024 {
+		t.Fatalf("GetVmemSizeMB: %d", instance.GetVmemSizeMB())
 	}
 }
 
