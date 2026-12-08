@@ -240,3 +240,15 @@ func (region *SRegion) GetSelectDBInstanceNetInfo(instanceId string) ([]SDBInsta
 	}
 	return convertSelectDBNetInfos(raw.DBInstanceNetInfos), nil
 }
+
+// DeleteSelectDBInstance 删除SelectDB实例(selectdb/2023-05-22 DeleteDBInstance); 官方说明不支持删除包年包月实例
+func (region *SRegion) DeleteSelectDBInstance(instanceId string) error {
+	params := map[string]string{
+		"DBInstanceId": instanceId,
+	}
+	_, err := region.selectdbRequest("DeleteDBInstance", params)
+	if err != nil {
+		return errors.Wrapf(err, "DeleteDBInstance(%s)", instanceId)
+	}
+	return nil
+}

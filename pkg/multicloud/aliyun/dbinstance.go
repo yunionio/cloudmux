@@ -609,7 +609,7 @@ func (rds *SDBInstance) Reboot() error {
 
 func (rds *SDBInstance) Delete() error {
 	if isSelectDBInstanceId(rds.DBInstanceId) {
-		return errors.Wrap(cloudprovider.ErrNotSupported, "SelectDB delete")
+		return rds.region.DeleteSelectDBInstance(rds.DBInstanceId)
 	}
 	return rds.region.DeleteDBInstance(rds.DBInstanceId)
 }
