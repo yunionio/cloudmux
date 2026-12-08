@@ -129,6 +129,27 @@ func TestSelectDBUnmarshalAndConvert(t *testing.T) {
 	}
 }
 
+func TestSelectDBGetPortFromNetInfo(t *testing.T) {
+	db := &SDBInstance{
+		DBInstanceId: "selectdb-cn-0yf52wn6m01",
+		netInfo: []SDBInstanceNetwork{
+			{
+				ConnectionString: "selectdb-cn-0yf52wn6m01-webui.selectdbfe.rds.aliyuncs.com",
+				IPType:           "Public",
+				Port:             0,
+			},
+			{
+				ConnectionString: "selectdb-cn-0yf52wn6m01.selectdbfe.rds.aliyuncs.com",
+				IPType:           "Private",
+				Port:             9030,
+			},
+		},
+	}
+	if got := db.GetPort(); got != 9030 {
+		t.Fatalf("GetPort: got %d want 9030", got)
+	}
+}
+
 func TestSelectDBPostpaidExpireCleared(t *testing.T) {
 	raw := SSelectDBInstance{
 		DBInstanceId:   "selectdb-cn-test",

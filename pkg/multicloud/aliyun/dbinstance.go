@@ -253,7 +253,27 @@ func (rds *SDBInstance) GetDiskSizeUsedMB() int {
 
 func (rds *SDBInstance) GetPort() int {
 	if rds.Port == 0 {
-		rds.Refresh()
+		if isSelectDBInstanceId(rds.DBInstanceId) {
+			// SelectDB 详情无 Port 字段,需从 DescribeDBInstanceNetInfo 的 MySQLPort 取值
+			if err := rds.fetchNetInfo(); err == nil {
+				for _, net := range rds.netInfo {
+					if net.IPType == "Private" && net.Port > 0 {
+						rds.Port = net.Port
+						break
+					}
+				}
+				if rds.Port == 0 {
+					for _, net := range rds.netInfo {
+						if net.Port > 0 {
+							rds.Port = net.Port
+							break
+						}
+					}
+				}
+			}
+		} else {
+			rds.Refresh()
+		}
 	}
 	return rds.Port
 }
