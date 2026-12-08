@@ -576,6 +576,10 @@ func (region *SRegion) GetDBInstanceNetInfo(instanceId string) ([]SDBInstanceNet
 }
 
 func (rds *SDBInstance) GetIDBInstanceParameters() ([]cloudprovider.ICloudDBInstanceParameter, error) {
+	// SelectDB 无 RDS 参数组接口,同步时直接返回空避免误打 RDS API
+	if isSelectDBInstanceId(rds.DBInstanceId) {
+		return []cloudprovider.ICloudDBInstanceParameter{}, nil
+	}
 	parameters, err := rds.region.GetDBInstanceParameters(rds.DBInstanceId)
 	if err != nil {
 		return nil, err
@@ -588,10 +592,17 @@ func (rds *SDBInstance) GetIDBInstanceParameters() ([]cloudprovider.ICloudDBInst
 }
 
 func (self *SDBInstance) GetSecurityGroupIds() ([]string, error) {
+	// SelectDB 使用白名单而非 RDS 安全组
+	if isSelectDBInstanceId(self.DBInstanceId) {
+		return []string{}, nil
+	}
 	return self.region.GetRdsSecgroupIds(self.DBInstanceId)
 }
 
 func (self *SDBInstance) SetSecurityGroups(ids []string) error {
+	if isSelectDBInstanceId(self.DBInstanceId) {
+		return errors.Wrap(cloudprovider.ErrNotSupported, "SelectDB security groups")
+	}
 	return self.region.SetRdsSecgroups(self.DBInstanceId, ids)
 }
 
@@ -654,6 +665,9 @@ func (region *SRegion) RebootDBInstance(instanceId string) error {
 }
 
 func (rds *SDBInstance) GetIDBInstanceDatabases() ([]cloudprovider.ICloudDBInstanceDatabase, error) {
+	if isSelectDBInstanceId(rds.DBInstanceId) {
+		return []cloudprovider.ICloudDBInstanceDatabase{}, nil
+	}
 	databases := []SDBInstanceDatabase{}
 	for {
 		parts, total, err := rds.region.GetDBInstanceDatabases(rds.DBInstanceId, "", len(databases), 500)
@@ -675,6 +689,9 @@ func (rds *SDBInstance) GetIDBInstanceDatabases() ([]cloudprovider.ICloudDBInsta
 }
 
 func (rds *SDBInstance) GetIDBInstanceAccounts() ([]cloudprovider.ICloudDBInstanceAccount, error) {
+	if isSelectDBInstanceId(rds.DBInstanceId) {
+		return []cloudprovider.ICloudDBInstanceAccount{}, nil
+	}
 	accounts := []SDBInstanceAccount{}
 	for {
 		parts, total, err := rds.region.GetDBInstanceAccounts(rds.DBInstanceId, len(accounts), 50)
