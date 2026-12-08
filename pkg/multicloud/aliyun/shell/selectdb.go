@@ -53,4 +53,8 @@ func init() {
 		printList(networks, 0, 0, 0, []string{})
 		return nil
 	})
+
+	shellutils.R(&SelectDBIdOptions{}, "selectdb-delete", "Delete SelectDB instance (postpaid only)", func(cli *aliyun.SRegion, args *SelectDBIdOptions) error {
+		return cli.DeleteSelectDBInstance(args.ID)
+	})
 }
