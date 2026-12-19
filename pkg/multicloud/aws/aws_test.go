@@ -28,3 +28,22 @@ func TestAwsClientConfig(t *testing.T) {
 		t.Errorf("getAssumeRoleName != newRole")
 	}
 }
+
+func TestGetStorageDefaultRegionId(t *testing.T) {
+	cases := []struct {
+		accessUrl string
+		want      string
+	}{
+		{AWS_INTERNATIONAL_CLOUDENV, DEFAULT_S3_REGION_ID},
+		{AWS_CHINA_CLOUDENV, AWS_CHINA_DEFAULT_REGION},
+		{"", DEFAULT_S3_REGION_ID},
+	}
+	for _, c := range cases {
+		if got := GetStorageDefaultRegionId(c.accessUrl); got != c.want {
+			t.Errorf("GetStorageDefaultRegionId(%q) = %s, want %s", c.accessUrl, got, c.want)
+		}
+	}
+	if GetDefaultRegionId(AWS_INTERNATIONAL_CLOUDENV) == GetStorageDefaultRegionId(AWS_INTERNATIONAL_CLOUDENV) {
+		t.Errorf("international compute default region should stay distinct from storage master region")
+	}
+}
