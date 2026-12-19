@@ -851,6 +851,13 @@ func AwsApiInt64ToOutput(input *int64) int64 {
 	return *input
 }
 
+func AwsApiInt32ToOutput(input *int32) int32 {
+	if input == nil {
+		return 0
+	}
+	return *input
+}
+
 func (b *SBucket) SetCORS(rules []cloudprovider.SBucketCORSRule) error {
 	s3cli, err := b.region.GetS3Client()
 	if err != nil {
@@ -894,18 +901,22 @@ func (b *SBucket) GetCORSRules() ([]cloudprovider.SBucketCORSRule, error) {
 	if conf == nil {
 		return []cloudprovider.SBucketCORSRule{}, nil
 	}
+	return awsCORSRulesToCloud(conf.CORSRules), nil
+}
+
+func awsCORSRulesToCloud(rules []types.CORSRule) []cloudprovider.SBucketCORSRule {
 	result := []cloudprovider.SBucketCORSRule{}
-	for i := range conf.CORSRules {
+	for i := range rules {
 		result = append(result, cloudprovider.SBucketCORSRule{
-			AllowedOrigins: conf.CORSRules[i].AllowedOrigins,
-			AllowedMethods: conf.CORSRules[i].AllowedMethods,
-			AllowedHeaders: conf.CORSRules[i].AllowedHeaders,
-			MaxAgeSeconds:  int(*conf.CORSRules[i].MaxAgeSeconds),
-			ExposeHeaders:  conf.CORSRules[i].ExposeHeaders,
+			AllowedOrigins: rules[i].AllowedOrigins,
+			AllowedMethods: rules[i].AllowedMethods,
+			AllowedHeaders: rules[i].AllowedHeaders,
+			MaxAgeSeconds:  int(AwsApiInt32ToOutput(rules[i].MaxAgeSeconds)),
+			ExposeHeaders:  rules[i].ExposeHeaders,
 			Id:             strconv.Itoa(i),
 		})
 	}
-	return result, nil
+	return result
 }
 
 func (b *SBucket) DeleteCORS() error {
