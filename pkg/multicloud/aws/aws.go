@@ -24,12 +24,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go/aws"
 	sdk "github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/aws/credentials"
 	"github.com/aws/aws-sdk-go/aws/credentials/stscreds"
 	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"yunion.io/x/log"
 	"yunion.io/x/pkg/errors"
@@ -148,6 +148,22 @@ func GetDefaultRegionId(accessUrl string) string {
 
 func (self *SAwsClient) getDefaultRegionId() string {
 	return GetDefaultRegionId(self.accessUrl)
+}
+
+// GetStorageDefaultRegionId returns the S3 master region of the AWS partition.
+// ListBuckets CreationDate is authoritative only when queried from this region:
+// us-east-1 for InternationalCloud, cn-north-1 for ChinaCloud.
+func GetStorageDefaultRegionId(accessUrl string) string {
+	switch accessUrl {
+	case AWS_CHINA_CLOUDENV:
+		return AWS_CHINA_DEFAULT_REGION
+	default:
+		return DEFAULT_S3_REGION_ID
+	}
+}
+
+func (self *SAwsClient) getStorageDefaultRegionId() string {
+	return GetStorageDefaultRegionId(self.accessUrl)
 }
 
 func (client *SAwsClient) getDefaultSession(assumeRole bool) (*session.Session, error) {
@@ -302,9 +318,9 @@ func (client *SAwsClient) fetchOwnerId() error {
 }
 
 func (client *SAwsClient) fetchBuckets() error {
-	s3cli, err := client.GetS3Client()
+	s3cli, err := client.getS3Client(client.getStorageDefaultRegionId())
 	if err != nil {
-		return errors.Wrap(err, "GetS3Client")
+		return errors.Wrap(err, "getS3Client")
 	}
 	output, err := s3cli.ListBuckets(context.Background(), &s3.ListBucketsInput{})
 	if err != nil {
