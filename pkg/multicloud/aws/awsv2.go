@@ -23,6 +23,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 	api "yunion.io/x/cloudmux/pkg/apis/compute"
 	"yunion.io/x/pkg/errors"
 )
@@ -37,8 +38,14 @@ func (client *SAwsClient) getConfig(ctx context.Context, regionId string, assume
 		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(client.accessKey, client.accessSecret, "")),
 		config.WithHTTPClient(httpClient),
 	}
+	if client.debug {
+		opts = append(opts, config.WithClientLogMode(aws.LogSigning|aws.LogRequestWithBody|aws.LogResponseWithBody))
+	}
+	cfg, err := config.LoadDefaultConfig(ctx, opts...)
+	if err != nil {
+		return aws.Config{}, errors.Wrap(err, "LoadDefaultConfig")
+	}
 	if assumeRole && len(client.accountId) > 0 {
-		// need to assumeRole
 		var env string
 		switch client.GetAccessEnv() {
 		case api.CLOUD_ACCESS_ENV_AWS_GLOBAL:
@@ -47,17 +54,7 @@ func (client *SAwsClient) getConfig(ctx context.Context, regionId string, assume
 			env = "aws-cn"
 		}
 		roleARN := fmt.Sprintf("arn:%s:iam::%s:role/%s", env, client.accountId, client.getAssumeRoleName())
-
-		opts = append(opts, config.WithAssumeRoleCredentialOptions(func(options *stscreds.AssumeRoleOptions) {
-			options.RoleARN = roleARN
-		}))
-	}
-	if client.debug {
-		opts = append(opts, config.WithClientLogMode(aws.LogSigning|aws.LogRequestWithBody|aws.LogResponseWithBody))
-	}
-	cfg, err := config.LoadDefaultConfig(ctx, opts...)
-	if err != nil {
-		return aws.Config{}, errors.Wrap(err, "LoadDefaultConfig")
+		cfg.Credentials = aws.NewCredentialsCache(stscreds.NewAssumeRoleProvider(sts.NewFromConfig(cfg), roleARN))
 	}
 	return cfg, nil
 }
