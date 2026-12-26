@@ -152,6 +152,12 @@ type SAliyunClient struct {
 	clients    map[string]*sdk.Client
 	clientLock sync.Mutex
 
+	// endpointsLock guards lazy initialization and reads of the endpoint
+	// maps below and of the SRegion lazy caches (lbEndpints, mongoSkus),
+	// which are populated on first use by their fetch functions. Request
+	// paths may be called concurrently from multiple sync goroutines.
+	endpointsLock sync.Mutex
+
 	ownerId string
 	arn     string
 
@@ -361,14 +367,21 @@ func (self *SAliyunClient) getNasEndpoint(regionId string) string {
 	if err != nil {
 		return "nas.aliyuncs.com"
 	}
+	self.endpointsLock.Lock()
 	ep, ok := self.nasEndpoints[regionId]
+	self.endpointsLock.Unlock()
 	if ok && len(ep) > 0 {
 		return ep
 	}
 	return "nas.aliyuncs.com"
 }
 
+// fetchNasEndpoints must be called with self.endpointsLock held; readers of
+// nasEndpoints must hold the lock as well, otherwise concurrent requests can
+// trigger a fatal "concurrent map writes" in the runtime.
 func (self *SAliyunClient) fetchNasEndpoints() error {
+	self.endpointsLock.Lock()
+	defer self.endpointsLock.Unlock()
 	if len(self.nasEndpoints) > 0 {
 		return nil
 	}
@@ -401,14 +414,21 @@ func (self *SAliyunClient) getVpcEndpoint(regionId string) string {
 	if err != nil {
 		return "vpc.aliyuncs.com"
 	}
+	self.endpointsLock.Lock()
 	ep, ok := self.vpcEndpoints[regionId]
+	self.endpointsLock.Unlock()
 	if ok && len(ep) > 0 {
 		return ep
 	}
 	return "vpc.aliyuncs.com"
 }
 
+// fetchVpcEndpoints must be called with self.endpointsLock held; readers of
+// vpcEndpoints must hold the lock as well, otherwise concurrent requests can
+// trigger a fatal "concurrent map writes" in the runtime.
 func (self *SAliyunClient) fetchVpcEndpoints() error {
+	self.endpointsLock.Lock()
+	defer self.endpointsLock.Unlock()
 	if len(self.vpcEndpoints) > 0 {
 		return nil
 	}
