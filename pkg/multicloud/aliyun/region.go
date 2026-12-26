@@ -41,6 +41,9 @@ type SRegion struct {
 	client    *SAliyunClient
 	sdkClient *sdk.Client
 	ossClient *oss.Client
+	// mongoSkus is lazily populated on first use by GetchMongoSkus and is
+	// guarded by self.client.endpointsLock, since it may be read and
+	// populated concurrently from multiple sync goroutines.
 	mongoSkus map[string]struct {
 		CpuCount  int
 		MemSizeGb int
@@ -55,6 +58,9 @@ type SRegion struct {
 
 	ivpcs []cloudprovider.ICloudVpc
 
+	// lbEndpints is lazily populated on first use by fetchLBRegions and is
+	// guarded by self.client.endpointsLock, since lbRequest may be called
+	// concurrently from multiple sync goroutines on the same region.
 	lbEndpints map[string]string
 
 	storageCache *SStoragecache
@@ -273,6 +279,10 @@ type LBRegion struct {
 	RegionId       string
 }
 
+// fetchLBRegions lazily populates self.lbEndpints. It must be called with
+// self.client.endpointsLock held, and every reader of lbEndpints must hold
+// the lock as well; otherwise concurrent lbRequest calls can trigger a fatal
+// "concurrent map writes" in the runtime.
 func (self *SRegion) fetchLBRegions(client *sdk.Client) error {
 	if len(self.lbEndpints) > 0 {
 		return nil
@@ -282,14 +292,15 @@ func (self *SRegion) fetchLBRegions(client *sdk.Client) error {
 	if err != nil {
 		return err
 	}
-	self.lbEndpints = map[string]string{}
 	regions := []LBRegion{}
 	if err := result.Unmarshal(&regions, "Regions", "Region"); err != nil {
 		return err
 	}
+	endpoints := map[string]string{}
 	for _, region := range regions {
-		self.lbEndpints[region.RegionId] = region.RegionEndpoint
+		endpoints[region.RegionId] = region.RegionEndpoint
 	}
+	self.lbEndpints = endpoints
 	return nil
 }
 
@@ -301,11 +312,14 @@ func (self *SRegion) lbRequest(apiName string, params map[string]string) (jsonut
 	domain := "slb.aliyuncs.com"
 	if !utils.IsInStringArray(apiName, []string{"DescribeRegions", "DescribeZones"}) {
 		if regionId, ok := params["RegionId"]; ok {
-			if err := self.fetchLBRegions(client); err != nil {
+			self.client.endpointsLock.Lock()
+			err := self.fetchLBRegions(client)
+			endpoint, hasEndpoint := self.lbEndpints[regionId]
+			self.client.endpointsLock.Unlock()
+			if err != nil {
 				return nil, err
 			}
-			endpoint, ok := self.lbEndpints[regionId]
-			if !ok {
+			if !hasEndpoint {
 				return nil, fmt.Errorf("failed to find endpoint for lb region %s", regionId)
 			}
 			domain = endpoint

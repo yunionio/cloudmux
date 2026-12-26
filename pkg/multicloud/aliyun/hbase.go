@@ -30,7 +30,12 @@ type SHbase struct {
 	ClusterName string
 }
 
+// fetchHbaseEndpoints must be called with region.client.endpointsLock held;
+// readers of hbaseEndpoint must hold the lock as well, otherwise concurrent
+// requests can trigger a fatal "concurrent map writes" in the runtime.
 func (region *SRegion) fetchHbaseEndpoints() error {
+	region.client.endpointsLock.Lock()
+	defer region.client.endpointsLock.Unlock()
 	if len(region.client.hbaseEndpoint) > 0 {
 		return nil
 	}
@@ -66,7 +71,10 @@ func (region *SRegion) hbaseRequest(apiName string, params map[string]string) (j
 		return nil, err
 	}
 	endpoint := "hbase.aliyuncs.com"
-	if ep, ok := region.client.hbaseEndpoint[region.RegionId]; ok {
+	region.client.endpointsLock.Lock()
+	ep, ok := region.client.hbaseEndpoint[region.RegionId]
+	region.client.endpointsLock.Unlock()
+	if ok {
 		endpoint = ep
 	}
 	params = region.client.SetResourceGropuId(params)
