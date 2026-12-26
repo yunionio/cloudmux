@@ -244,8 +244,10 @@ func (self *SMongoDB) GetReplicationNum() int {
 }
 
 func (self *SMongoDB) GetVcpuCount() int {
-	self.region.GetchMongoSkus()
-	sku, ok := self.region.mongoSkus[self.DBInstanceClass]
+	// GetchMongoSkus returns the cache map under endpointsLock; reading the
+	// returned map avoids racing with the lazy population in GetchMongoSkus.
+	skus, _ := self.region.GetchMongoSkus()
+	sku, ok := skus[self.DBInstanceClass]
 	if ok {
 		return sku.CpuCount
 	}
@@ -253,8 +255,8 @@ func (self *SMongoDB) GetVcpuCount() int {
 }
 
 func (self *SMongoDB) GetVmemSizeMb() int {
-	self.region.GetchMongoSkus()
-	sku, ok := self.region.mongoSkus[self.DBInstanceClass]
+	skus, _ := self.region.GetchMongoSkus()
+	sku, ok := skus[self.DBInstanceClass]
 	if ok {
 		return sku.MemSizeGb * 1024
 	}
@@ -464,37 +466,46 @@ type SMongoDBAvaibaleResource struct {
 	}
 }
 
+// GetchMongoSkus lazily populates self.mongoSkus. It may be called
+// concurrently from multiple sync goroutines on the same region, so the
+// cache check and the population are guarded by self.client.endpointsLock;
+// otherwise concurrent goroutines both observe an empty cache and both write
+// the map, triggering a fatal "concurrent map writes" in the runtime. The
+// map is built locally and assigned in one step at the end, so readers that
+// obtained the map from a previous call (or after this one returns) never
+// observe concurrent writes. Direct readers of self.mongoSkus must hold
+// self.client.endpointsLock as well.
 func (self *SRegion) GetchMongoSkus() (map[string]struct {
 	CpuCount  int
 	MemSizeGb int
 }, error) {
+	self.client.endpointsLock.Lock()
+	defer self.client.endpointsLock.Unlock()
 	if len(self.mongoSkus) > 0 {
 		return self.mongoSkus, nil
 	}
-	self.mongoSkus = map[string]struct {
-		CpuCount  int
-		MemSizeGb int
-	}{}
 	res, err := self.GetMongoDBAvailableResource()
 	if err != nil {
 		return nil, err
 	}
+	skus := map[string]struct {
+		CpuCount  int
+		MemSizeGb int
+	}{}
 	for _, dbType := range res.SupportedDBTypes.SupportedDBType {
 		for _, zone := range dbType.AvailableZones.AvailableZone {
 			for _, version := range zone.SupportedEngineVersions.SupportedEngineVersion {
 				for _, engine := range version.SupportedEngines.SupportedEngine {
 					for _, nodeType := range engine.SupportedNodeTypes.SupportedNodeType {
 						for _, sku := range nodeType.AvailableResources.AvailableResource {
-							_, ok := self.mongoSkus[sku.InstanceClass]
-							if !ok {
-								self.mongoSkus[sku.InstanceClass] = getMongoDBSkuDetails(sku.InstanceClassRemark)
-							}
+							skus[sku.InstanceClass] = getMongoDBSkuDetails(sku.InstanceClassRemark)
 						}
 					}
 				}
 			}
 		}
 	}
+	self.mongoSkus = skus
 	return self.mongoSkus, nil
 }
 
