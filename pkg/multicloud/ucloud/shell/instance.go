@@ -75,11 +75,11 @@ func init() {
 		STORAGE      string   `help:"Storage type" choices:"CLOUD_NORMAL|CLOUD_SSD|LOCAL_NORMAL|LOCAL_SSD"`
 		DISKSIZE     int      `help:"root disk size GB"`
 		SECGROUP     []string `help:"secgroup ID"`
-		TAG          []string `help:"tag to set, key:value"`
+		Tag          []string `help:"tag to set, key:value"`
 	}
 	shellutils.R(&InstanceCrateOptions{}, "instance-create", "Create a instance", func(cli *ucloud.SRegion, args *InstanceCrateOptions) error {
 		tags := map[string]string{}
-		for _, t := range args.TAG {
+		for _, t := range args.Tag {
 			parts := strings.SplitN(t, ":", 2)
 			if len(parts) != 2 {
 				return fmt.Errorf("invalid tag format %q, want key:value", t)
