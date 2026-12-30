@@ -139,6 +139,10 @@ func (self *SInstance) GetName() string {
 	return self.Name
 }
 
+func (self *SInstance) GetDescription() string {
+	return self.Remark
+}
+
 func (self *SInstance) GetHostname() string {
 	return ""
 }
@@ -435,7 +439,7 @@ func (self *SInstance) DeleteVM(ctx context.Context) error {
 }
 
 func (self *SInstance) UpdateVM(ctx context.Context, input cloudprovider.SInstanceUpdateOptions) error {
-	return self.host.zone.region.UpdateVM(self.GetId(), input.NAME)
+	return self.host.zone.region.UpdateVM(self.GetId(), input.NAME, input.Description)
 }
 
 func (self *SInstance) UpdateUserData(userData string) error {
@@ -617,12 +621,22 @@ func (self *SRegion) DeleteVM(instanceId string) error {
 }
 
 // https://docs.ucloud.cn/api/uhost-api/modify_uhost_instance_name
-func (self *SRegion) UpdateVM(instanceId, name string) error {
+// https://docs.ucloud.cn/api/uhost-api/modify_uhost_instance_remark
+func (self *SRegion) UpdateVM(instanceId, name, description string) error {
+	if len(name) > 0 {
+		params := NewUcloudParams()
+		params.Set("UHostId", instanceId)
+		params.Set("Name", name)
+		err := self.DoAction("ModifyUHostInstanceName", params, nil)
+		if err != nil {
+			return err
+		}
+	}
+
 	params := NewUcloudParams()
 	params.Set("UHostId", instanceId)
-	params.Set("Name", name)
-
-	return self.DoAction("ModifyUHostInstanceName", params, nil)
+	params.Set("Remark", description)
+	return self.DoAction("ModifyUHostInstanceRemark", params, nil)
 }
 
 // ChargeType : Dynamic(按需)/Month(按月)/Year(按年)
